@@ -13,13 +13,11 @@ Switch to **Kilo Teams** or **Kilo Enterprise** from other AI coding tools and e
 
 **Other AI coding vendors** hide their true costs behind opaque subscription models, leaving you wondering what you're actually paying for.
 
-**Kilo Teams** and **Kilo Enterprise** show you exactly what each AI request costs - no markup, no hidden fees, complete transparency.
+**Kilo Teams** and **Kilo Enterprise** show you what each AI request costs. Model inference is charged at provider rates with no markup.
 
-### No Rate Limiting
+### Shared credits
 
-**Other tools** slow you down with rate limits and model switching when you need AI most.
-
-**Kilo Teams** and **Kilo Enterprise** never limit your usage - pay for what you use, use what you need.
+On seat-based Teams and Enterprise plans, members draw from the organization's shared balance without individual daily spending caps. [Gateway and provider rate limits](/docs/gateway/usage-and-billing#rate-limiting) still apply.
 
 ### True Team Management
 
@@ -32,7 +30,6 @@ Switch to **Kilo Teams** or **Kilo Enterprise** from other AI coding tools and e
 ### What You're Leaving Behind
 
 - **Opaque pricing** - Never knowing true AI costs
-- **Rate limiting** during peak usage periods
 - **Limited team visibility** into usage patterns
 - **Vendor lock-in** with proprietary systems
 - **Hidden model switching** that degrades quality
@@ -40,7 +37,7 @@ Switch to **Kilo Teams** or **Kilo Enterprise** from other AI coding tools and e
 ### What You Gain with Kilo Teams or Kilo Enterprise
 
 - **Transparent AI costs** - See exactly what providers charge
-- **No rate limiting** - Use AI when you need it most
+- **Shared credits** - Manage one balance for the team
 - **Comprehensive analytics** - Understand team usage patterns
 - **Open source extension** - No vendor lock-in
 - **Consistent quality** - No hidden model downgrades
@@ -58,7 +55,7 @@ Switch to **Kilo Teams** or **Kilo Enterprise** from other AI coding tools and e
 **Step 2: Kilo Setup**
 
 1. **Create organization** at [app.kilo.ai](https://app.kilo.ai)
-2. **Subscribe to Teams ($15/user/month)** or **Enterprise ([Contact Sales](https://kilo.ai/contact-sales))**
+2. **Subscribe to Teams ($15/user/month billed annually, or $18/user/month billed monthly)** or **Enterprise ($60/user/month billed annually, or $72/user/month billed monthly)** self-serve from the organization's **Subscriptions** page
 3. **Configure team settings** and usage policies
 4. **Purchase initial AI credits** based on usage estimates
 
@@ -78,14 +75,14 @@ Switch to **Kilo Teams** or **Kilo Enterprise** from other AI coding tools and e
 
 ### Cursor Feature Mapping
 
-| Cursor Feature         | Kilo Equivalent                                                |
-| ---------------------- | -------------------------------------------------------------- |
-| AI Chat                | Chat interface with multiple modes                             |
-| Code Generation        | Code mode with advanced tools                                  |
-| Code Editing           | Fast edits and surgical modifications                          |
-| Codebase Understanding | Codebase indexing and search                                   |
-| Team Management        | Comprehensive team dashboard (Enterprise adds SSO, audit logs) |
-| Usage Analytics        | Detailed usage and cost analytics                              |
+| Cursor Feature | Kilo Equivalent |
+|---|---|
+| AI Chat | Chat interface with multiple modes |
+| Code Generation | Code mode with advanced tools |
+| Code Editing | Fast edits and surgical modifications |
+| Codebase Understanding | Codebase indexing and search |
+| Team Management | Comprehensive team dashboard (Enterprise adds SSO, audit logs) |
+| Usage Analytics | Detailed usage and cost analytics |
 
 ## Migrating from GitHub Copilot
 
@@ -131,13 +128,13 @@ Switch to **Kilo Teams** or **Kilo Enterprise** from other AI coding tools and e
 
 ### GitHub Copilot Feature Comparison
 
-| GitHub Copilot   | Kilo                             | Advantage                     |
-| ---------------- | -------------------------------- | ----------------------------- |
-| Code suggestions | AI-powered code generation       | ✅ More model choices         |
-| Chat interface   | Multi-mode chat system           | ✅ Specialized modes          |
-| Team admin       | Comprehensive team management    | ✅ Enterprise adds audit logs |
-| Usage insights   | Detailed usage and cost tracking | ✅ Transparent pricing        |
-| Model selection  | 18+ AI providers and models      | ✅ No vendor lock-in          |
+| GitHub Copilot | Kilo | Advantage |
+|---|---|---|
+| Code suggestions | AI-powered code generation | ✅ More model choices |
+| Chat interface | Multi-mode chat system | ✅ Specialized modes |
+| Team admin | Comprehensive team management | ✅ Enterprise adds audit logs |
+| Usage insights | Detailed usage and cost tracking | ✅ Transparent pricing |
+| Model selection | 18+ AI providers and models | ✅ No vendor lock-in |
 
 ## Migrating from Other AI Coding Tools
 
@@ -193,12 +190,12 @@ Kilo Code uses a compatible rules system that supports Cursor and Windsurf patte
 
 **Quick Overview:**
 
-- **Project rules**: `.cursor/rules/*.mdc` → `.kilocode/rules/*.md` (remove YAML frontmatter, keep Markdown content)
-- **Legacy rules**: `.cursorrules` → `.kilocode/rules/legacy-rules.md`
+- **Project rules**: `.cursor/rules/*.mdc` → `.kilo/rules/*.md` (remove YAML frontmatter, keep Markdown content)
+- **Legacy rules**: `.cursorrules` → `.kilo/rules/legacy-rules.md`
 - **AGENTS.md**: Works identically in Kilo Code (no conversion needed)
-- **Global rules**: Recreate in `~/.kilocode/rules/*.md` directory
+- **Global rules**: Recreate in `~/.kilo/rules/*.md` directory
 
-Kilo Code also supports mode-specific rules (`.kilocode/rules-{mode}/`), which Cursor and Windsurf don't have. This allows different rules for different workflows (e.g., Code mode vs Debug mode).
+Kilo Code also supports mode-specific rules (`.kilo/rules-{mode}/`), which Cursor and Windsurf don't have. This allows different rules for different workflows (e.g., Code mode vs Debug mode).
 
 **👉 For detailed step-by-step instructions, format conversion examples, troubleshooting, and advanced migration scenarios, see our [Technical Migration Guide](/docs/getting-started/migrating).**
 
@@ -217,7 +214,7 @@ Kilo Code also supports mode-specific rules (`.kilocode/rules-{mode}/`), which C
 
 - Pay exactly what AI providers charge
 - See cost of every request in real-time
-- No rate limiting or usage restrictions
+- Track spending against a shared balance
 - Choose optimal models for each task
 
 ### ROI Calculation Framework
@@ -232,7 +229,7 @@ Kilo Code also supports mode-specific rules (`.kilocode/rules-{mode}/`), which C
 **Kilo Benefits**
 
 1. **Transparent AI costs** (typically 30-50% lower)
-2. **Productivity gains** from no rate limiting
+2. **Spending visibility** with [spend alerts](/docs/getting-started/cost-controls-and-usage-safeguards#spend-alerts)
 3. **Better outcomes** from optimal model selection
 4. **Reduced management time** with comprehensive analytics
 

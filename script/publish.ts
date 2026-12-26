@@ -1,88 +1,49 @@
 #!/usr/bin/env bun
 
-import { Script } from "@opencode-ai/script"
-import { $ } from "bun"
+// kilocode_change - the version bump, the release commit and its tag moved to the release-commit and
+// release-push jobs (script/kilocode/release-bundle.ts, script/kilocode/release-push.ts)
 import { fileURLToPath } from "url"
-
-const highlightsTemplate = `
-<!--
-Add highlights before publishing. Delete this section if no highlights.
-
-- For multiple highlights, use multiple <highlight> tags
-- Highlights with the same source attribute get grouped together
--->
-
-<!--
-<highlight source="SourceName (TUI/Desktop/Web/Core)">
-  <h2>Feature title goes here</h2>
-  <p short="Short description used for Desktop Recap">
-    Full description of the feature or change
-  </p>
-
-  https://github.com/user-attachments/assets/uuid-for-video (you will want to drag & drop the video or picture)
-
-  <img
-    width="1912"
-    height="1164"
-    alt="image"
-    src="https://github.com/user-attachments/assets/uuid-for-image"
-  />
-</highlight>
--->
-
-`
 
 console.log("=== publishing ===\n")
 
-const pkgjsons = await Array.fromAsync(
-  new Bun.Glob("**/package.json").scan({
-    absolute: true,
-  }),
-).then((arr) => arr.filter((x) => !x.includes("node_modules") && !x.includes("dist")))
+// kilocode_change start - two stages, both on the pushed release tag, which already carries the
+// version bump and the changelogs. "build" (publish-build job): pack and describe the CLI npm
+// tarballs, push and describe the images, and hand them over with the distribution evidence.
+// release-undraft then publishes the GitHub release. "npm" (publish job): publish the CLI tarballs,
+// the SDK, the plugin and the VS Code packages, in today's order.
+const stage = process.env.KILO_PUBLISH_STAGE
+if (stage === "build") {
+  console.log("\n=== cli ===\n")
+  await import(`../packages/opencode/script/publish.ts`)
+} else if (stage === "npm") {
+  await import(`../packages/sdk/js/script/build.ts`)
 
-for (const file of pkgjsons) {
-  let pkg = await Bun.file(file).text()
-  pkg = pkg.replaceAll(/"version": "[^"]+"/g, `"version": "${Script.version}"`)
-  console.log("updated:", file)
-  await Bun.file(file).write(pkg)
+  console.log("\n=== cli ===\n")
+  await import(`../packages/opencode/script/kilocode/publish-npm.ts`)
+
+  // Kilo does not ship the upstream preview CLI package
+
+  console.log("\n=== sdk ===\n")
+  await import(`../packages/sdk/js/script/publish.ts`)
+
+  console.log("\n=== plugin ===\n")
+  await import(`../packages/plugin/script/publish.ts`)
+
+  // Kilo does not publish the upstream-owned @opencode-ai/ui package
+
+  console.log("\n=== vscode ===\n")
+  await import(`../packages/kilo-vscode/script/publish.ts`)
+} else {
+  throw new Error(`KILO_PUBLISH_STAGE must be "build" or "npm", not ${JSON.stringify(stage)}`)
 }
+// kilocode_change end
 
-const extensionToml = fileURLToPath(new URL("../packages/extensions/zed/extension.toml", import.meta.url))
-let toml = await Bun.file(extensionToml).text()
-toml = toml.replace(/^version = "[^"]+"/m, `version = "${Script.version}"`)
-toml = toml.replaceAll(/releases\/download\/v[^/]+\//g, `releases/download/v${Script.version}/`)
-console.log("updated:", extensionToml)
-await Bun.file(extensionToml).write(toml)
-
-await $`bun install`
-await import(`../packages/sdk/js/script/build.ts`)
-
-if (Script.release) {
-  if (!Script.preview) {
-    await $`git commit -am "release: v${Script.version}"`
-    await $`git tag v${Script.version}`
-    await $`git fetch origin`
-    await $`git cherry-pick HEAD..origin/dev`.nothrow()
-    await $`git push origin HEAD --tags --no-verify --force-with-lease`
-    await new Promise((resolve) => setTimeout(resolve, 5_000))
-  }
-
-  // kilocode_change start
-  // await import(`../packages/desktop/scripts/finalize-latest-json.ts`)
-  // await import(`../packages/desktop-electron/scripts/finalize-latest-yml.ts`)
-  // kilocode_change end
-
-  await $`gh release edit v${Script.version} --draft=false --repo ${process.env.GH_REPO}`
-}
-
-console.log("\n=== cli ===\n")
-await import(`../packages/opencode/script/publish.ts`)
-
-console.log("\n=== sdk ===\n")
-await import(`../packages/sdk/js/script/publish.ts`)
-
-console.log("\n=== plugin ===\n")
-await import(`../packages/plugin/script/publish.ts`)
+// kilocode_change start - Kilo does not ship the opencode desktop app
+// if (Script.release) {
+//   await $`bun ./packages/desktop/scripts/finalize-latest-json.ts`
+//   await $`bun ./packages/desktop/scripts/finalize-latest-yml.ts`
+// }
+// kilocode_change end
 
 const dir = fileURLToPath(new URL("..", import.meta.url))
 process.chdir(dir)

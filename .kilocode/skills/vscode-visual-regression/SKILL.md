@@ -11,7 +11,7 @@ The VS Code extension uses **Storybook + Playwright** for visual regression test
 
 1. **Storybook stories** define UI scenarios using SolidJS components with mock contexts
 2. **Playwright** auto-discovers all stories, renders each in headless Chromium, and compares screenshots against baseline PNGs using `toHaveScreenshot()`
-3. **Baselines** are Linux-only Chromium PNGs stored in `tests/visual-regression.spec.ts-snapshots/` (tracked via Git LFS)
+3. **Baselines** are Linux Chromium PNGs stored in `packages/kilo-docs/public/img/screenshot-tests/kilo-vscode/visual-regression/` (tracked via Git LFS)
 
 The test runner at `tests/visual-regression.spec.ts` is fully automatic — it fetches ALL stories from the Storybook index and creates one Playwright test per story. You do NOT write Playwright test code. You only write stories.
 
@@ -21,15 +21,15 @@ The test runner at `tests/visual-regression.spec.ts` is fully automatic — it f
 
 Stories live in `packages/kilo-vscode/webview-ui/src/stories/`. Existing files and their scope:
 
-| File                        | Components covered                                       |
-| --------------------------- | -------------------------------------------------------- |
-| `agent-manager.stories.tsx` | FileTree, DiffPanel, FullScreenDiffView, WorktreeItem    |
-| `chat.stories.tsx`          | ChatView, QuestionDock                                   |
-| `composite.stories.tsx`     | AssistantMessage with tool cards, permissions, questions |
-| `prompt-input.stories.tsx`  | PromptInput (sidebar prompt bar)                         |
-| `settings.stories.tsx`      | Settings panel, ProvidersTab                             |
-| `history.stories.tsx`       | SessionList                                              |
-| `shared.stories.tsx`        | ModelSelector and shared controls                        |
+| File | Components covered |
+|---|---|
+| `agent-manager.stories.tsx` | FileTree, DiffPanel, FullScreenDiffView, WorktreeItem |
+| `chat.stories.tsx` | ChatView, QuestionDock |
+| `composite.stories.tsx` | AssistantMessage with tool cards, permissions, questions |
+| `prompt-input.stories.tsx` | PromptInput (sidebar prompt bar) |
+| `settings.stories.tsx` | Settings panel, ProvidersTab |
+| `history.stories.tsx` | SessionList |
+| `shared.stories.tsx` | ModelSelector and shared controls |
 
 Add to an existing file if the component fits. Create a new file only for a genuinely new component area.
 
@@ -59,7 +59,7 @@ export const MyStoryName: Story = {
   name: "MyComponent — description of variant",
   render: () => (
     <StoryProviders>
-      <div style={{ width: "420px", height: "400px" }}>
+      <div style={{ "max-height": "400px", overflow: "auto" }}>
         <MyComponent someProp="value" />
       </div>
     </StoryProviders>
@@ -71,7 +71,8 @@ export const MyStoryName: Story = {
 
 - **Always start with `/** @jsxImportSource solid-js \*/`\*\* — required for SolidJS JSX compilation.
 - **Always wrap in `<StoryProviders>`** — provides all required contexts (VSCode, Server, Config, Provider, Session, I18n, Dialog, Marked, Data, Diff, Code). Without it, components that call `useVSCode()`, `useSession()`, etc. will throw.
-- **Set explicit dimensions** on a wrapper div so the screenshot has a deterministic size. Use `width: "420px"` for sidebar-width components (the standard VS Code sidebar). Use `width: "200px"` for narrow/collapsed states.
+- **Do NOT set an explicit `width` on the wrapper div.** The Playwright viewport is already 420px wide (or 200px for narrow stories). Setting `width: "420px"` leaves no room for a vertical scrollbar and causes right-side cropping in screenshots. Let the viewport control the width.
+- **Use `max-height` not `height` for the wrapper div** when you need to constrain vertical size. A fixed `height` forces a scrollbar even when content is short; `max-height` avoids unnecessary scrollbars that would eat into the available horizontal space.
 - **Meta `title`** determines the snapshot subdirectory. Use PascalCase or slash-notation (e.g., `"Composite/Webview"`). Playwright transforms it: `"Composite/Webview"` becomes `composite-webview/` in the snapshots folder.
 - **Export name** determines the story ID. The Storybook ID is `{lowercase-title}--{kebab-export-name}`. For example, `title: "Chat"` + `export const ChatViewIdle` produces ID `chat--chat-view-idle`.
 - **Snapshot path** is derived automatically: `tests/visual-regression.spec.ts-snapshots/{title-slug}/{variant-slug}.png`. Example: `chat/chat-view-idle-chromium-linux.png`.
@@ -200,9 +201,7 @@ Only skip stories as a last resort. Prefer making the story deterministic (e.g.,
 
 ## Step 5: Generate baseline images
 
-Baselines are generated on **Linux CI only** (font rendering differs on macOS). The CI workflow at `.github/workflows/visual-regression.yml` auto-runs `bun run test:visual:update` and commits new baselines to the PR branch.
-
-**You do NOT need to generate baseline PNGs locally.** Just write the story, push, and CI handles the rest.
+The v1 pipeline does not compare, update, or commit screenshot baselines. When changing a screenshot intentionally, run `bunx playwright install --with-deps chromium` and `bun run test:visual:update --grep '<story name>'` from `packages/kilo-vscode/` on Linux. Review the changed PNGs before committing them.
 
 To preview stories locally:
 
@@ -214,10 +213,10 @@ bun run storybook
 
 # Reference: snapshot directory structure
 
-Snapshots live at `packages/kilo-vscode/tests/visual-regression.spec.ts-snapshots/`:
+Snapshots live at `packages/kilo-docs/public/img/screenshot-tests/kilo-vscode/visual-regression/`:
 
 ```
-tests/visual-regression.spec.ts-snapshots/
+visual-regression/
   {title-slug}/
     {variant-slug}-chromium-linux.png
 ```
@@ -226,12 +225,12 @@ The title-slug is derived from the meta `title` (lowercased, slashes become hyph
 
 Example mapping:
 
-| Meta title            | Export name          | Snapshot path                                               |
-| --------------------- | -------------------- | ----------------------------------------------------------- |
-| `"Chat"`              | `ChatViewIdle`       | `chat/chat-view-idle-chromium-linux.png`                    |
+| Meta title | Export name | Snapshot path |
+|---|---|---|
+| `"Chat"` | `ChatViewIdle` | `chat/chat-view-idle-chromium-linux.png` |
 | `"Composite/Webview"` | `GlobWithPermission` | `composite-webview/glob-with-permission-chromium-linux.png` |
-| `"Prompt Input"`      | `Default200`         | `prompt-input/default-200-chromium-linux.png`               |
-| `"AgentManager"`      | `WorktreeItemActive` | `agentmanager/worktree-item-active-chromium-linux.png`      |
+| `"Prompt Input"` | `Default200` | `prompt-input/default-200-chromium-linux.png` |
+| `"AgentManager"` | `WorktreeItemActive` | `agentmanager/worktree-item-active-chromium-linux.png` |
 
 # Reference: Playwright config
 
@@ -243,21 +242,6 @@ Key settings in `packages/kilo-vscode/playwright.config.ts`:
 - Browser: **Chromium only**
 - Storybook: built and served statically on port **6007**
 - Animations: forced off via `reducedMotion: "reduce"` + injected CSS
-
-# Reference: CI pipeline
-
-The `visual-regression.yml` workflow triggers on PRs when these paths change:
-
-- `packages/kilo-ui/**`
-- `packages/ui/**`
-- `packages/util/**`
-- `packages/sdk/js/**`
-- `packages/kilo-vscode/webview-ui/**`
-- `packages/kilo-vscode/.storybook/**`
-- `packages/kilo-vscode/tests/visual-regression*`
-- `.github/workflows/visual-regression.yml`
-
-CI auto-commits new baselines via Git LFS and fails if screenshots changed, requiring developer review.
 
 # Reference: import paths
 
@@ -322,5 +306,5 @@ This ensures tool cards like `bash` render with their VS Code-specific expanded/
 4. Wrap in `<StoryProviders>` with appropriate props
 5. If testing multiple widths, create separate exports with the `-200` suffix convention
 6. If the component has animated states, prefer a static variant or add to the SKIP set
-7. Push to PR — CI generates baseline PNGs automatically
-8. Review the auto-committed baseline images in the PR diff
+7. Generate the relevant baseline on Linux and review the image diff
+8. Include the intended screenshot changes in the PR

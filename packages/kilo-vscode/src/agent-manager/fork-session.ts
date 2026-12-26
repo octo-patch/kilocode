@@ -3,10 +3,12 @@ import { getErrorMessage } from "../kilo-provider-utils"
 import { TelemetryProxy, TelemetryEventName } from "../services/telemetry"
 import type { WorktreeStateManager } from "./WorktreeStateManager"
 import { PLATFORM } from "./constants"
+import { recordForkHandoff } from "./fork-handoff"
 
 export interface ForkContext {
   getClient: () => KiloClient
   state: WorktreeStateManager | undefined
+  directory: string | undefined
   postError: (message: string) => void
   registerWorktreeSession: (sessionId: string, directory: string) => void
   pushState: () => void
@@ -21,7 +23,12 @@ export interface ForkContext {
  *
  * Pure orchestration — no vscode imports.
  */
-export async function forkSession(ctx: ForkContext, sessionId: string, worktreeId?: string): Promise<null> {
+export async function forkSession(
+  ctx: ForkContext,
+  sessionId: string,
+  worktreeId?: string,
+  messageId?: string,
+): Promise<null> {
   let client: KiloClient
   try {
     client = ctx.getClient()
@@ -32,23 +39,28 @@ export async function forkSession(ctx: ForkContext, sessionId: string, worktreeI
   }
 
   const directory = (() => {
-    if (!worktreeId || !ctx.state) return undefined
-    return ctx.state.getWorktree(worktreeId)?.path
+    if (!worktreeId || !ctx.state) return ctx.directory
+    return ctx.state.getWorktree(worktreeId)?.path ?? ctx.directory
   })()
 
   let forked: Session
   try {
-    const { data } = await client.session.fork({ sessionID: sessionId, directory }, { throwOnError: true })
+    const input = { sessionID: sessionId, directory, ...(messageId ? { messageID: messageId } : {}) }
+    const { data } = await client.session.fork(input, { throwOnError: true })
     forked = data
   } catch (error) {
     const err = getErrorMessage(error)
     ctx.postError(`Failed to fork session: ${err}`)
-    TelemetryProxy.capture(TelemetryEventName.AGENT_MANAGER_SESSION_ERROR, {
-      source: PLATFORM,
-      error: err,
-      context: "forkSession",
-      sessionId,
-    })
+    if (directory) {
+      TelemetryProxy.capture(
+        TelemetryEventName.AGENT_MANAGER_SESSION_ERROR,
+        {
+          source: PLATFORM,
+          context: "forkSession",
+        },
+        { directory, sessionID: sessionId },
+      )
+    }
     return null
   }
 
@@ -56,6 +68,10 @@ export async function forkSession(ctx: ForkContext, sessionId: string, worktreeI
     ctx.state.addSession(forked.id, worktreeId)
     if (directory) ctx.registerWorktreeSession(forked.id, directory)
   }
+
+  await recordForkHandoff({ client, sessionId: forked.id, directory }).catch((err) => {
+    ctx.log("forkSession: failed to record fork handoff:", getErrorMessage(err))
+  })
 
   ctx.pushState()
   ctx.notifyForked(forked, sessionId, worktreeId)

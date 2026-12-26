@@ -17,15 +17,17 @@ Automated AI code reviews for every pull request:
 - Automated analysis on PR open/update
 - Customizable review styles (Strict, Balanced, Lenient)
 - Focus areas: Security, Performance, Bug Detection, Style, Tests, Documentation
+- Platform setup guides: [GitHub](/docs/automate/code-reviews/github), [GitLab](/docs/automate/code-reviews/gitlab), [Bitbucket](/docs/automate/code-reviews/bitbucket)
 
 ## Agent Manager
 
 Manage and orchestrate multiple AI agents:
 
 - [**Agent Manager**](/docs/automate/agent-manager) — Control panel for running agents
-- Local and cloud-synced sessions
-- Parallel Mode with Git worktree isolation
-- Resume existing sessions
+- Same providers, settings, and extension features as the sidebar
+- Local and cloud session history
+- Worktree-isolated and multi-version sessions
+- Continue work from branches, PRs, external worktrees, or sidebar sessions
 
 ## MCP (Model Context Protocol)
 
@@ -34,9 +36,9 @@ Connect Kilo Code to external tools and services:
 - [**MCP Overview**](/docs/automate/mcp/overview) — Introduction to the Model Context Protocol
 - [**What is MCP?**](/docs/automate/mcp/what-is-mcp) — Understanding MCP architecture
 - [**Using MCP in Kilo Code**](/docs/automate/mcp/using-in-kilo-code) — Configuration guide
-- [**STDIO & SSE Transports**](/docs/automate/mcp/server-transports) — Local and remote server options
+- [**Using MCP in CLI**](/docs/automate/mcp/using-in-cli) — Configure and manage MCP servers from the CLI
+- [**Server Transports**](/docs/automate/mcp/server-transports) — Local and remote server options
 - [**MCP vs API**](/docs/automate/mcp/mcp-vs-api) — When to use MCP
-- [**Using MCP in CLI**](/docs/automate/mcp/using-in-cli) — CLI-specific MCP setup
 
 ## Integrations
 
@@ -53,7 +55,7 @@ Customize and extend Kilo Code's capabilities:
 
 - [**Local Models**](/docs/automate/extending/local-models) — Run local AI models
 - [**Shell Integration**](/docs/automate/extending/shell-integration) — Shell command integration
-- [**Auto-Launch**](/docs/automate/extending/auto-launch) — Automatic agent startup
+- [**Plugins**](/docs/automate/extending/plugins) — Extend Kilo Code with plugins
 
 ## Common Automation Patterns
 
@@ -64,7 +66,7 @@ Customize and extend Kilo Code's capabilities:
 
 ## Get Started
 
-1. Set up the [Agent Manager](/docs/automate/agent-manager) for local automation
+1. Open the [Agent Manager](/docs/automate/agent-manager) for local automation
 2. Configure [MCP servers](/docs/automate/mcp/using-in-kilo-code) for external integrations
-3. Enable [Code Reviews](/docs/automate/code-reviews) for your repositories
+3. Enable [Code Reviews](/docs/automate/code-reviews/overview) for your repositories
 4. Explore [integrations](/docs/automate/integrations) to connect your toolchain

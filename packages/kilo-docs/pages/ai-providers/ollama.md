@@ -1,4 +1,6 @@
 ---
+title: "Using Ollama with Kilo Code | Run Local Models"
+description: "Run local AI models with Ollama in Kilo Code for offline, private coding. Setup guide for VS Code and the CLI."
 sidebar_label: Ollama
 ---
 
@@ -7,6 +9,12 @@ sidebar_label: Ollama
 Kilo Code supports running models locally using Ollama. This provides privacy, offline access, and potentially lower costs, but requires more setup and a powerful computer.
 
 **Website:** [https://ollama.com/](https://ollama.com/)
+
+{% callout type="info" title="Local Ollama vs. Ollama Cloud" %}
+Use the **Ollama** provider for a local Ollama daemon started with `ollama serve`. Local models use the `ollama/<model_name>` format, for example `ollama/qwen3-coder:30b`, and connect to your local base URL.
+
+**Ollama Cloud** appears in Kilo Gateway and BYOK flows. It is a hosted provider path and does not connect to `http://127.0.0.1:11434`.
+{% /callout %}
 
 <!-- <image src="/docs/img/providers/ollama-devstral-snake.png" alt="Vibe coding a Snake game using devstral" width="500" />
 *Vibe coding a Snake game using devstral* -->
@@ -64,19 +72,100 @@ By default Ollama truncates prompts to a very short length, [as documented here]
 
 You need to have at least 32k to get decent results, but increasing the context size increases memory usage and may decrease performance, depending on your hardware.
 
-To configure the context window, set "Context Window Size (num_ctx)" in the API Provider settings.
+Two settings are involved:
 
-### Configure the Timout
+- **Ollama's server-side context length** controls how much of the prompt Ollama accepts. Raise it for the model, for example by setting the `OLLAMA_CONTEXT_LENGTH` environment variable before starting Ollama:
 
-By default, API requests time out after 10 minutes. Local models can be slow, if you hit this timeout you can consider increasing it here: VS Code Extensions panel > Kilo Code gear menu > Settings > API Request Timeout.
+  ```bash
+  OLLAMA_CONTEXT_LENGTH=32768 ollama serve
+  ```
+
+  Alternatively, add `PARAMETER num_ctx 32768` to a custom Modelfile.
+
+- **Kilo's `limit.context`** tells Kilo how large the model's context window is, so compaction and token accounting match the model. It is not sent to Ollama. Set it under `provider.ollama.models.<model>` in your `kilo.json` config file. See [Token Limits](/docs/code-with-ai/agents/custom-models#token-limits-limit) for details.
+
+### Configure the Timeout
+
+By default, API requests time out after 5 minutes. Local models can be slow, so if you hit this timeout, increase it with `provider.ollama.options.timeout` in your `kilo.json` config file. The value is in milliseconds, or use `false` to disable the timeout:
+
+```jsonc
+{
+  "provider": {
+    "ollama": {
+      "options": {
+        "timeout": 600000,
+      },
+    },
+  },
+}
+```
 
 ### Configure Kilo Code
 
-- Open the Kilo Code panel ({% kiloCodeIcon size="1em" /%}).
-- Click the Settings gear icon ({% codicon name="gear" /%}).
-- Select "Ollama" as the API Provider.
-- Select the model configured in the previous step.
-- (Optional) You can configure the base URL if you're running Ollama on a different machine. The default is `http://localhost:11434`.
+{% tabs %}
+{% tab label="VSCode" %}
+
+Open **Settings** (gear icon) and go to the **Providers** tab to add Ollama. No API key is needed since Ollama runs locally. You can configure the base URL if Ollama is running on a different host.
+
+The extension stores your provider credentials in Kilo's `auth.json` credential store, not in `kilo.json`. You can still edit your provider configuration directly — see the **CLI** tab for the file format.
+
+{% /tab %}
+{% tab label="CLI" %}
+
+Ollama runs locally, so no API key is needed. Configure the base URL if Ollama is running on a different host:
+
+Use `ollama/<model_name>` for the selected model. If you see `ollama-cloud/...`, you are using the hosted Kilo Gateway/BYOK provider instead of your local Ollama server.
+
+**Config file** (`~/.config/kilo/kilo.json` or `./kilo.json`):
+
+```jsonc
+{
+  "provider": {
+    "ollama": {
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1",
+      },
+    },
+  },
+}
+```
+
+Then set your default model:
+
+```jsonc
+{
+  "model": "ollama/qwen3-coder:30b",
+}
+```
+
+{% /tab %}
+{% /tabs %}
+
+## Using Custom or Unlisted Models
+
+If your Ollama model doesn't appear in the Kilo model picker, register it as a custom model in your config file:
+
+```jsonc
+{
+  "model": "ollama/my-finetune:latest",
+  "provider": {
+    "ollama": {
+      "models": {
+        "my-finetune:latest": {
+          "name": "My Fine-tuned Model",
+          "tool_call": true,
+          "limit": {
+            "context": 32768,
+            "output": 8192,
+          },
+        },
+      },
+    },
+  },
+}
+```
+
+See [Custom Models](/docs/code-with-ai/agents/custom-models) for the full list of configuration fields and more examples.
 
 ## Further Reading
 

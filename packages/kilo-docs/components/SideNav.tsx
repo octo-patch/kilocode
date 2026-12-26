@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react"
 import { useRouter } from "next/router"
 import Link from "next/link"
-import { SectionNav } from "../lib/types"
+import { Platform, SectionNav } from "../lib/types"
 import { Nav } from "../lib/nav"
+import { V2Nav } from "../lib/nav/v2"
 
 // Define navigation items for each major section
 const sectionNavItems: SectionNav = {
@@ -16,7 +17,8 @@ const sectionNavItems: SectionNav = {
   contributing: Nav.ContributingNav,
   "ai-providers": Nav.AiProvidersNav,
   gateway: Nav.GatewayNav,
-  kiloclaw: Nav.KiloClawNav,
+  desktop: Nav.DesktopNav,
+  v2: V2Nav,
 }
 
 // Main nav items with their section keys
@@ -29,14 +31,18 @@ const mainNavItems = [
   { label: "Automate", href: "/automate", sectionKey: "automate" },
   { label: "Deploy & Secure", href: "/deploy-secure", sectionKey: "deploy-secure" },
   { label: "AI Gateway", href: "/gateway", sectionKey: "gateway" },
-  { label: "KiloClaw", href: "/kiloclaw", sectionKey: "kiloclaw" },
+  { label: "Kilo Desktop", href: "/desktop", sectionKey: "desktop" },
   { label: "Contributing", href: "/contributing", sectionKey: "contributing" },
 ]
+
+const unlistedLabels: Record<string, string> = {
+  v2: "Kilo v2",
+}
 
 function getCurrentSection(pathname: string): string | null {
   const sectionKeys = Object.keys(sectionNavItems)
   for (const section of sectionKeys) {
-    if (pathname.startsWith(`/${section}`)) {
+    if (pathname === `/${section}` || pathname.startsWith(`/${section}/`)) {
       return section
     }
   }
@@ -45,7 +51,7 @@ function getCurrentSection(pathname: string): string | null {
 
 function getSectionLabel(sectionKey: string): string {
   const item = mainNavItems.find((nav) => nav.sectionKey === sectionKey)
-  return item?.label || sectionKey
+  return item?.label || unlistedLabels[sectionKey] || sectionKey
 }
 
 // Chevron icons as components
@@ -66,6 +72,15 @@ const ChevronLeft = () => (
     <path d="M10 4L6 8L10 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 )
+
+function PlatformBadge({ platform }: { platform?: Platform }) {
+  if (!platform || platform === "all") return null
+  return (
+    <span className="platform-badge" data-platform={platform}>
+      New
+    </span>
+  )
+}
 
 interface SideNavProps {
   isMobileOpen?: boolean
@@ -268,6 +283,7 @@ export function SideNav({ isMobileOpen = false, onMobileClose }: SideNavProps) {
                         <div className="nav-item-with-toggle">
                           <Link href={link.href} onClick={handleLinkClick}>
                             {link.children}
+                            <PlatformBadge platform={link.platform} />
                           </Link>
                           <button
                             type="button"
@@ -290,6 +306,7 @@ export function SideNav({ isMobileOpen = false, onMobileClose }: SideNavProps) {
                                 <li key={subLink.href} className={subActive ? "active" : ""}>
                                   <Link href={subLink.href} onClick={handleLinkClick}>
                                     {subLink.children}
+                                    <PlatformBadge platform={subLink.platform} />
                                   </Link>
                                 </li>
                               )
@@ -300,6 +317,7 @@ export function SideNav({ isMobileOpen = false, onMobileClose }: SideNavProps) {
                     ) : (
                       <Link href={link.href} onClick={handleLinkClick}>
                         {link.children}
+                        <PlatformBadge platform={link.platform} />
                       </Link>
                     )}
                   </li>
@@ -477,6 +495,24 @@ export function SideNav({ isMobileOpen = false, onMobileClose }: SideNavProps) {
           background-color: var(--bg-secondary);
           color: var(--accent-color);
           font-weight: 500;
+        }
+
+        .nav-links :global(.platform-badge) {
+          display: inline-block;
+          font-size: 0.625rem;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.03em;
+          padding: 0.0625rem 0.3125rem;
+          border-radius: 0.1875rem;
+          margin-left: 0.375rem;
+          vertical-align: middle;
+          line-height: 1.4;
+        }
+
+        .nav-links :global(.platform-badge[data-platform="new"]) {
+          background-color: rgba(34, 197, 94, 0.12);
+          color: rgb(34, 197, 94);
         }
       `}</style>
     </div>

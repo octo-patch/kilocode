@@ -5,12 +5,27 @@
  * This factory function accepts OpenCode dependencies to create Kilo-specific routes
  */
 
-import { fetchProfile, fetchBalance } from "../api/profile.js"
 import { fetchKilocodeNotifications, KilocodeNotificationSchema } from "../api/notifications.js"
-import { KILO_API_BASE, HEADER_FEATURE } from "../api/constants.js"
+import { fetchKiloImageModels } from "../api/models.js"
+import { fetchOrganizationModes, clearModesCache } from "../api/modes.js"
+import { KILO_OPENROUTER_BASE, HEADER_FEATURE, HEADER_ORGANIZATIONID } from "../api/constants.js"
+import { resolveKiloGatewayUrl } from "../api/url.js"
 import { buildKiloHeaders } from "../headers.js"
 import type { ImportDeps, DrizzleDb } from "../cloud-sessions.js"
-import { fetchCloudSession, fetchCloudSessionForImport, importSessionToDb } from "../cloud-sessions.js"
+import {
+  fetchCloudSession,
+  fetchCloudSessionForImport,
+  importSessionToDb,
+  SessionImportValidationError,
+} from "../cloud-sessions.js"
+import {
+  GatewayError,
+  UnauthorizedError,
+  getCloudSessions,
+  getNotifications,
+  getProfile,
+  setOrganization,
+} from "./handlers.js"
 
 // Type definitions for OpenCode dependencies (injected at runtime)
 type Hono = any
@@ -19,7 +34,7 @@ type Validator = any
 type Resolver = any
 type Errors = any
 type Auth = any
-type ModelCache = { clear: (providerID: string) => void }
+type ModelCache = { clear: (providerID: string) => void | Promise<void> }
 type Z = any
 
 interface KiloRoutesDeps extends ImportDeps {
@@ -31,6 +46,7 @@ interface KiloRoutesDeps extends ImportDeps {
   Auth: Auth
   ModelCache: ModelCache
   z: Z
+  Instances: { disposeAllInstances(): Promise<void> }
 }
 
 /**
@@ -75,6 +91,7 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
     SessionCreatedEvent,
     Identifier,
     ModelCache,
+    Instances,
   } = deps
 
   const Organization = z.object({
@@ -87,38 +104,42 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
     email: z.string(),
     name: z.string().optional(),
     organizations: z.array(Organization).optional(),
+    selectedOrganizationId: z.string().optional(),
+    hasPersonalAccount: z.boolean().optional(),
   })
 
   const Balance = z.object({
     balance: z.number(),
   })
 
+  const KiloPassState = z.object({
+    currentPeriodBaseCreditsUsd: z.number(),
+    currentPeriodUsageUsd: z.number(),
+    currentPeriodBonusCreditsUsd: z.number(),
+    nextBillingAt: z.string().nullable().optional(),
+  })
+
   const ProfileWithBalance = z.object({
     profile: Profile,
     balance: Balance.nullable(),
+    kiloPass: KiloPassState.nullable(),
     currentOrgId: z.string().nullable(),
   })
 
-  const FimStreamChunk = z.object({
-    choices: z
-      .array(
-        z.object({
-          delta: z
-            .object({
-              content: z.string().optional(),
-            })
-            .optional(),
-        }),
-      )
-      .optional(),
-    usage: z
-      .object({
-        prompt_tokens: z.number().optional(),
-        completion_tokens: z.number().optional(),
-      })
-      .optional(),
-    cost: z.number().optional(),
+  const TranscriptionResponse = z.object({
+    text: z.string(),
+    usage: z.unknown().optional(),
   })
+
+  const getProxyAuth = async () => {
+    const auth = await Auth.get("kilo")
+    const token = auth?.type === "api" ? auth.key : auth?.type === "oauth" ? auth.access : undefined
+    return {
+      auth,
+      token,
+      organizationId: auth?.type === "oauth" ? auth.accountId : undefined,
+    }
+  }
 
   return new Hono()
     .get(
@@ -140,24 +161,12 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
         },
       }),
       async (c: any) => {
-        // Get Kilo auth
-        const auth = await Auth.get("kilo")
-
-        if (!auth || auth.type !== "oauth") {
+        try {
+          return c.json(await getProfile(Auth))
+        } catch (err) {
+          if (!(err instanceof UnauthorizedError)) throw err
           return c.json({ error: "Not authenticated with Kilo Gateway" }, 401)
         }
-
-        const token = auth.access
-        const currentOrgId = auth.accountId ?? null
-
-        // Fetch profile and balance in parallel
-        // Pass organizationId to fetchBalance to get team balance when in org context
-        const [profile, balance] = await Promise.all([
-          fetchProfile(token),
-          fetchBalance(token, currentOrgId ?? undefined),
-        ])
-
-        return c.json({ profile, balance, currentOrgId })
       },
     )
     .post(
@@ -187,39 +196,108 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
       async (c: any) => {
         const { organizationId } = c.req.valid("json")
 
-        // Get current Kilo auth
+        try {
+          return c.json(
+            await setOrganization(
+              {
+                auth: Auth,
+                clear: () => ModelCache.clear("kilo"),
+                dispose: () => Instances.disposeAllInstances(),
+              },
+              organizationId,
+            ),
+          )
+        } catch (err) {
+          if (!(err instanceof UnauthorizedError)) throw err
+          return c.json({ error: "Not authenticated with Kilo Gateway" }, 401)
+        }
+      },
+    )
+    .get(
+      "/modes",
+      describeRoute({
+        summary: "Get organization custom modes",
+        description: "Fetch custom modes defined for the current organization",
+        operationId: "kilo.modes",
+        responses: {
+          200: {
+            description: "Organization modes list",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    modes: z.array(
+                      z.object({
+                        id: z.string(),
+                        organization_id: z.string(),
+                        name: z.string(),
+                        slug: z.string(),
+                        created_by: z.string(),
+                        created_at: z.string(),
+                        updated_at: z.string(),
+                        config: z.object({
+                          roleDefinition: z.string().optional(),
+                          whenToUse: z.string().optional(),
+                          description: z.string().optional(),
+                          customInstructions: z.string().optional(),
+                          groups: z
+                            .array(
+                              z.union([
+                                z.string(),
+                                z.tuple([
+                                  z.string(),
+                                  z.object({ fileRegex: z.string().optional(), description: z.string().optional() }),
+                                ]),
+                              ]),
+                            )
+                            .optional(),
+                        }),
+                      }),
+                    ),
+                  }),
+                ),
+              },
+            },
+          },
+        },
+      }),
+      async (c: any) => {
         const auth = await Auth.get("kilo")
 
         if (!auth || auth.type !== "oauth") {
-          return c.json({ error: "Not authenticated with Kilo Gateway" }, 401)
+          return c.json({ modes: [] })
         }
 
-        // Update auth with new organization ID
-        await Auth.set("kilo", {
-          type: "oauth",
-          refresh: auth.refresh,
-          access: auth.access,
-          expires: auth.expires,
-          ...(organizationId && { accountId: organizationId }),
-        })
+        const token = auth.access
+        if (!token) {
+          return c.json({ modes: [] })
+        }
 
-        ModelCache.clear("kilo")
+        const orgId = auth.accountId
+        if (!orgId) {
+          return c.json({ modes: [] })
+        }
 
-        return c.json(true)
+        try {
+          const modes = await fetchOrganizationModes(token, orgId)
+          return c.json({ modes })
+        } catch {
+          return c.json({ modes: [] })
+        }
       },
     )
     .post(
-      "/fim",
+      "/audio/transcriptions",
       describeRoute({
-        summary: "FIM completion",
-        description: "Proxy a Fill-in-the-Middle completion request to the Kilo Gateway",
-        operationId: "kilo.fim",
+        summary: "Speech to text transcription",
+        description: "Proxy an audio transcription request to the Kilo Gateway",
+        operationId: "kilo.audio.transcriptions",
         responses: {
           200: {
-            description: "Streaming FIM completion response",
+            description: "Transcription response",
             content: {
-              "text/event-stream": {
-                schema: resolver(FimStreamChunk),
+              "application/json": {
+                schema: resolver(TranscriptionResponse),
               },
             },
           },
@@ -229,66 +307,131 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
       validator(
         "json",
         z.object({
-          prefix: z.string(),
-          suffix: z.string(),
-          model: z.string().optional(),
-          maxTokens: z.number().optional(),
+          model: z.string(),
+          input_audio: z.object({
+            data: z.string(),
+            format: z.string(),
+          }),
+          language: z.string().optional(),
+          prompt: z.string().optional(),
           temperature: z.number().optional(),
         }),
       ),
       async (c: any) => {
-        const auth = await Auth.get("kilo")
+        const proxy = await getProxyAuth()
+        if (!proxy.auth) return c.json({ error: "Not authenticated with Kilo Gateway" }, 401)
 
-        if (!auth) {
-          return c.json({ error: "Not authenticated with Kilo Gateway" }, 401)
-        }
+        if (!proxy.token) return c.json({ error: "No valid token found" }, 401)
 
-        const token = auth.type === "api" ? auth.key : auth.type === "oauth" ? auth.access : undefined
-        if (!token) {
-          return c.json({ error: "No valid token found" }, 401)
-        }
-
-        const organizationId = auth.type === "oauth" ? auth.accountId : undefined
-
-        const { prefix, suffix, model, maxTokens, temperature } = c.req.valid("json")
-        const fimModel = model ?? "mistralai/codestral-2501"
-        const fimMaxTokens = maxTokens ?? 256
-        const fimTemperature = temperature ?? 0.2
-
-        const baseApiUrl = KILO_API_BASE + "/api/"
-        const endpoint = new URL("fim/completions", baseApiUrl)
-
+        const body = c.req.valid("json")
         const headers = {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-          ...buildKiloHeaders(undefined, { kilocodeOrganizationId: organizationId }),
-          [HEADER_FEATURE]: "autocomplete",
+          Authorization: `Bearer ${proxy.token}`,
+          ...buildKiloHeaders(undefined, { kilocodeOrganizationId: proxy.organizationId }),
+          [HEADER_FEATURE]: "vscode-extension",
         }
 
-        const response = await fetch(endpoint, {
+        const response = await fetch(resolveKiloGatewayUrl("audio/transcriptions"), {
           method: "POST",
           headers,
-          body: JSON.stringify({
-            model: fimModel,
-            prompt: prefix,
-            suffix,
-            max_tokens: fimMaxTokens,
-            temperature: fimTemperature,
-            stream: true,
-          }),
+          signal: c.req.raw.signal,
+          body: JSON.stringify(body),
         })
 
-        if (!response.ok) {
-          const errorText = await response.text()
-          return c.json({ error: `FIM request failed: ${response.status} ${errorText}` }, response.status as any)
+        const text = await response.text()
+        return new Response(text, {
+          status: response.status,
+          headers: {
+            "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+          },
+        })
+      },
+    )
+    .get(
+      "/models/images",
+      describeRoute({
+        summary: "Image generation models",
+        description: "List image-capable models from the Kilo Gateway OpenRouter passthrough",
+        operationId: "kilo.models.images",
+        responses: {
+          200: {
+            description: "Image model list",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.array(z.object({ id: z.string(), name: z.string(), description: z.string().optional() })),
+                ),
+              },
+            },
+          },
+          ...errors(400, 401),
+        },
+      }),
+      async (c: any) => {
+        try {
+          const proxy = await getProxyAuth()
+          if (!proxy.auth || !proxy.token) throw new UnauthorizedError()
+
+          const result = await fetchKiloImageModels({
+            kilocodeToken: proxy.token,
+            kilocodeOrganizationId: proxy.organizationId,
+          })
+          if (result.error) {
+            if (result.error.kind === "unauthorized") throw new UnauthorizedError()
+            throw new Error(`Failed to fetch image models: ${result.error.kind}`)
+          }
+          return c.json(result.models)
+        } catch (err) {
+          if (!(err instanceof UnauthorizedError)) throw err
+          return c.json({ error: "Not authenticated with Kilo Gateway" }, 401)
+        }
+      },
+    )
+    .post(
+      "/image/generations",
+      describeRoute({
+        summary: "Image generation",
+        description:
+          "Proxy an image generation request (chat-completions with modalities) to the Kilo Gateway OpenRouter passthrough",
+        operationId: "kilo.image.generations",
+        responses: {
+          200: {
+            description: "Image generation response",
+            content: {
+              "application/json": {
+                schema: resolver(z.unknown()),
+              },
+            },
+          },
+          ...errors(400, 401),
+        },
+      }),
+      validator("json", z.object({ body: z.unknown() }).passthrough()),
+      async (c: any) => {
+        const proxy = await getProxyAuth()
+        if (!proxy.auth) return c.json({ error: "Not authenticated with Kilo Gateway" }, 401)
+        if (!proxy.token) return c.json({ error: "No valid token found" }, 401)
+
+        const payload = c.req.valid("json")
+        const headers = {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${proxy.token}`,
+          ...buildKiloHeaders(undefined, { kilocodeOrganizationId: proxy.organizationId }),
+          [HEADER_FEATURE]: "vscode-extension",
         }
 
-        // Stream the response through
-        return new Response(response.body, {
+        const response = await fetch(`${KILO_OPENROUTER_BASE}/chat/completions`, {
+          method: "POST",
+          headers,
+          signal: c.req.raw.signal,
+          body: JSON.stringify(payload.body ?? payload),
+        })
+
+        const text = await response.text()
+        return new Response(text, {
+          status: response.status,
           headers: {
-            "Content-Type": "text/event-stream",
-            "Cache-Control": "no-cache",
-            Connection: "keep-alive",
+            "Content-Type": response.headers.get("Content-Type") ?? "application/json",
           },
         })
       },
@@ -312,19 +455,7 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
         },
       }),
       async (c: any) => {
-        const auth = await Auth.get("kilo")
-        if (!auth) return c.json([])
-
-        const token = auth.type === "api" ? auth.key : auth.type === "oauth" ? auth.access : undefined
-        if (!token) return c.json([])
-
-        const organizationId = auth.type === "oauth" ? auth.accountId : undefined
-        const notifications = await fetchKilocodeNotifications({
-          kilocodeToken: token,
-          kilocodeOrganizationId: organizationId,
-        })
-
-        return c.json(notifications)
+        return c.json(await getNotifications(Auth))
       },
     )
     .get(
@@ -416,6 +547,7 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
 
           return c.json(info)
         } catch (err: any) {
+          if (err instanceof SessionImportValidationError) return c.json({ error: "Invalid export data" }, 400)
           console.error("[Kilo Gateway] cloud/session/import: unhandled error", err?.message ?? err)
           return c.json({ error: "Internal error" }, 500)
         }
@@ -468,63 +600,9 @@ export function createKiloRoutes(deps: KiloRoutesDeps) {
           const token = auth.type === "api" ? auth.key : auth.type === "oauth" ? auth.access : undefined
           if (!token) return c.json({ error: "No valid token found" }, 401)
 
-          const { cursor, limit, gitUrl } = c.req.valid("query")
-
-          const input: Record<string, unknown> = {}
-          if (cursor) input.cursor = cursor
-          if (limit) input.limit = limit
-          if (gitUrl) input.gitUrl = gitUrl
-
-          const params = new URLSearchParams({
-            batch: "1",
-            input: JSON.stringify({ "0": input }),
-          })
-
-          const url = `${KILO_API_BASE}/api/trpc/cliSessionsV2.list?${params.toString()}`
-
-          const response = await fetch(url, {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-              ...buildKiloHeaders(),
-            },
-          })
-
-          if (!response.ok) {
-            const text = await response.text()
-            console.error("[Kilo Gateway] cloud-sessions: tRPC request failed", {
-              status: response.status,
-              body: text.slice(0, 500),
-            })
-            return c.json({ error: `Cloud sessions fetch failed: ${response.status}` }, response.status as any)
-          }
-
-          const raw = await response.text()
-          const json = JSON.parse(raw)
-          const data = Array.isArray(json) ? json[0]?.result?.data : null
-          const result = data?.json ?? data
-          if (!result) return c.json({ cliSessions: [], nextCursor: null })
-
-          const sessions = (result.cliSessions ?? []).map((s: any) => ({
-            session_id: s.session_id,
-            title: s.title ?? null,
-            created_at:
-              typeof s.created_at === "string"
-                ? s.created_at
-                : s.created_at
-                  ? new Date(s.created_at).toISOString()
-                  : new Date().toISOString(),
-            updated_at:
-              typeof s.updated_at === "string"
-                ? s.updated_at
-                : s.updated_at
-                  ? new Date(s.updated_at).toISOString()
-                  : new Date().toISOString(),
-            version: s.version ?? 0,
-          }))
-
-          return c.json({ cliSessions: sessions, nextCursor: result.nextCursor ?? null })
+          return c.json(await getCloudSessions(token, c.req.valid("query")))
         } catch (err: any) {
+          if (err instanceof GatewayError) return c.json({ error: err.message }, err.status as any)
           console.error("[Kilo Gateway] cloud-sessions: unhandled error", err?.message ?? err)
           return c.json({ error: "Internal error" }, 500)
         }

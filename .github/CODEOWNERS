@@ -1,5 +1,2 @@
-# web + desktop packages
-packages/app/      @adamdotdevin
-packages/tauri/    @adamdotdevin
-packages/desktop/src-tauri/  @brendonovich
-packages/desktop/  @adamdotdevin
+/.github/          @iscekic @intentionally-left-nil @chrarnoldus @kirillk @marius-kilocode
+/config/env/       @iscekic @intentionally-left-nil @chrarnoldus @kirillk @marius-kilocode
